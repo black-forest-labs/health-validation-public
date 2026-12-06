@@ -71,7 +71,7 @@ This file provides guidance to AI coding agents when working with code in this r
 | `nvlink_fabric_health` | nvlink | Any fabric-health bit asserted (degraded BW, route recovery/unhealthy, access-timeout recovery) | None |
 | `nvlink_fabric` | nvlink | NVLink fabric not fully registered / fabric state unhealthy | None |
 | `nvlink_bandwidth_count_speed` | nvlink | NVLink count ≠ `expected_link_count` or per-link speed ≠ `expected_speed_mbytes_per_sec` | None |
-| `nvlink_capabilities` | nvlink | A required NVLink capability (P2P, sysmem access/atomics, SLI, link) is unsupported | None |
+| `nvlink_capabilities` | nvlink | A required NVLink capability (P2P, sysmem access/atomics, link) is unsupported | None |
 | `nvlink_p2p` | nvlink | Unhealthy P2P peer count exceeds `max_unhealthy_p2p_peers` | None |
 | `rdma_linkflap_fatal` | infiniband | Count of mlx5 RDMA link outages (down→up ≥ `min_outage_seconds`) reaches `fatal_flap_threshold` | None |
 | `rdma_fabric_ports_active` | infiniband | Fewer than `expected_active_fabric_ports` RDMA ports (InfiniBand or RoCE) at ≥ `fabric_port_rate_gbps` are ACTIVE and LinkUp | None |
