@@ -1534,3 +1534,46 @@ func TestWarnUnknownArchitectureSilentForKnownArchitecture(t *testing.T) {
 		t.Fatalf("expected no log for a recognized architecture, got %q", logs.String())
 	}
 }
+
+// genericHost is fakeHost on a node with no GPU: its inventory is empty, so
+// discovery would fail.
+type genericHost struct{ fakeHost }
+
+func (genericHost) gpuInventory() *gpuinventory.Inventory {
+	return gpuinventory.New(func() (gpuinventory.Reader, error) {
+		return inventoryReader{gpus: 0}, nil
+	})
+}
+
+// TestRunCommandGenericSkipsDiscovery confirms that run --generic does not fail
+// discovery on a node with no GPU, and evaluates the checks that need no GPU.
+func TestRunCommandGenericSkipsDiscovery(t *testing.T) {
+	a := New().WithProgramName("test")
+	a.host = genericHost{fakeHost{b: spyBackend{called: new(bool)}}}
+	a.WithXidBackend(xidSpyBackend{called: new(bool)})
+	a.WithRDMALinkFlapBackend(toolkit.MockRDMALinkFlap())
+	a.WithCPUBackend(toolkit.MockCPU(cpu.CPUMeasurement{PossibleCPUCount: 4, OnlineCPUCount: 4, NUMANodeCount: 1}))
+
+	var stdout, stderr bytes.Buffer
+	a.runCommand([]string{"--node-id", "n1", "--generic"}, &stdout, &stderr)
+
+	var verdict health.NodeVerdict
+	if err := json.Unmarshal(stdout.Bytes(), &verdict); err != nil {
+		t.Fatalf("unmarshal verdict: %v; stdout = %s; stderr = %s", err, stdout.String(), stderr.String())
+	}
+	if r, found := genericResult(verdict, "architecture_discovery"); found {
+		t.Fatalf("--generic ran discovery: %v", r.Messages)
+	}
+	if r, found := genericResult(verdict, "cpu_count"); !found || r.Severity != health.Pass {
+		t.Errorf("cpu_count = %+v (found %v), want PASS", r, found)
+	}
+}
+
+func genericResult(v health.NodeVerdict, id string) (health.CheckVerdict, bool) {
+	for _, r := range v.CheckResults {
+		if r.CheckID == id {
+			return r, true
+		}
+	}
+	return health.CheckVerdict{}, false
+}

@@ -353,6 +353,8 @@ func (a *App) runCommand(args []string, stdout, stderr io.Writer) int {
 		"evaluate checks whose scheduling cadence covers this window (CONTINUOUS, PROLOG, MAINTENANCE); omit to run every registered check")
 	executionContextFlag := fs.String("execution-context", health.TenantGuest.String(),
 		"execution context used to select checks (OPERATOR_INFRA, TENANT_GUEST, OUT_OF_BAND)")
+	generic := fs.Bool("generic", false,
+		"evaluate without accelerator discovery, for a node with no GPU: the architecture is \"none\", so architecture-scoped checks skip; disable the other GPU checks in the config")
 	registerXidTimeFlags(fs)
 	if err := fs.Parse(args); err != nil {
 		return exitError
@@ -419,25 +421,31 @@ func (a *App) runCommand(args []string, stdout, stderr io.Writer) int {
 	// where they apply. A discovery failure is a node fault — the GPUs are
 	// unenumerable or unreadable — so drain for that explicit reason instead
 	// of evaluating with no architecture (Evaluate requires WithArchitecture).
-	inventory := a.host.gpuInventory()
-	snapshot := inventory.Snapshot(context.Background(), cycle)
-	arch, err := gpuinventory.Architecture(snapshot)
-	if err != nil {
-		busy := errors.Is(inventory.Cause(cycle), gpuinventory.ErrSourceBusy)
-		slog.Warn("architecture discovery failed", "err", err, "busy", busy)
-		verdict := discoveryFailureVerdict(err, busy)
-		code := writeVerdict(verdict, a.prog, resolvedNodeID, stdout, stderr)
-		publishMetrics(cfg.Metrics, verdict, resolvedNodeID)
-		return code
-	}
-	warnUnknownArchitecture(slog.Default(), arch, snapshot)
+	// With --generic the caller says the node has no accelerator to discover:
+	// there is no architecture and no driver version.
+	arch, driverVersion := gpuinventory.ArchitectureNone, health.DriverVersion{}
+	if !*generic {
+		inventory := a.host.gpuInventory()
+		snapshot := inventory.Snapshot(context.Background(), cycle)
+		arch, err = gpuinventory.Architecture(snapshot)
+		if err != nil {
+			busy := errors.Is(inventory.Cause(cycle), gpuinventory.ErrSourceBusy)
+			slog.Warn("architecture discovery failed", "err", err, "busy", busy)
+			verdict := discoveryFailureVerdict(err, busy)
+			code := writeVerdict(verdict, a.prog, resolvedNodeID, stdout, stderr)
+			publishMetrics(cfg.Metrics, verdict, resolvedNodeID)
+			return code
+		}
+		warnUnknownArchitecture(slog.Default(), arch, snapshot)
 
-	// The driver version comes from the same snapshot. Unlike architecture
-	// an unknown version is not a node fault: whatever depends on it treats
-	// it as unknown, so log it and continue.
-	driverVersion, ok := gpuinventory.DriverVersion(snapshot)
-	if !ok {
-		slog.Warn("driver version unreadable; continuing without it")
+		// The driver version comes from the same snapshot. Unlike architecture
+		// an unknown version is not a node fault: whatever depends on it treats
+		// it as unknown, so log it and continue.
+		var ok bool
+		driverVersion, ok = gpuinventory.DriverVersion(snapshot)
+		if !ok {
+			slog.Warn("driver version unreadable; continuing without it")
+		}
 	}
 
 	cat, timeout, err := buildCatalog(cfg, a.customChecks, arch, driverVersion, executionContext)
