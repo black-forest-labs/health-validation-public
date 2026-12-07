@@ -25,6 +25,7 @@ type evaluationRequest struct {
 	ExecutionContext health.ExecutionContext
 	audit            bool
 	includeActive    bool
+	generic          bool
 }
 
 type boundedXidClaim struct {
@@ -43,22 +44,28 @@ func (a *App) evaluateOnce(ctx context.Context, cfg *Config, request evaluationR
 		return health.NodeVerdict{}, err
 	}
 	a.host.setDCGMHealthWatch(cfg.DCGMHealth.watchOptions())
-	inventory := a.host.gpuInventory()
-	snapshot := inventory.Snapshot(ctx, cycle)
-	arch, discoveryErr := gpuinventory.Architecture(snapshot)
-	if contextErr := ctx.Err(); contextErr != nil {
-		return health.NodeVerdict{}, contextErr
-	}
-	if discoveryErr != nil {
-		slog.Warn("architecture discovery failed", "err", discoveryErr)
-		verdict := discoveryFailureVerdict(discoveryErr, errors.Is(inventory.Cause(cycle), gpuinventory.ErrSourceBusy))
-		verdict.NodeID = request.NodeID
-		return verdict, nil
-	}
-	warnUnknownArchitecture(slog.Default(), arch, snapshot)
-	driverVersion, ok := gpuinventory.DriverVersion(snapshot)
-	if !ok {
-		slog.Warn("driver version unreadable; continuing without it")
+	arch := gpuinventory.ArchitectureNone
+	var driverVersion health.DriverVersion
+	if !request.generic {
+		inventory := a.host.gpuInventory()
+		snapshot := inventory.Snapshot(ctx, cycle)
+		var discoveryErr error
+		arch, discoveryErr = gpuinventory.Architecture(snapshot)
+		if contextErr := ctx.Err(); contextErr != nil {
+			return health.NodeVerdict{}, contextErr
+		}
+		if discoveryErr != nil {
+			slog.Warn("architecture discovery failed", "err", discoveryErr)
+			verdict := discoveryFailureVerdict(discoveryErr, errors.Is(inventory.Cause(cycle), gpuinventory.ErrSourceBusy))
+			verdict.NodeID = request.NodeID
+			return verdict, nil
+		}
+		warnUnknownArchitecture(slog.Default(), arch, snapshot)
+		var ok bool
+		driverVersion, ok = gpuinventory.DriverVersion(snapshot)
+		if !ok {
+			slog.Warn("driver version unreadable; continuing without it")
+		}
 	}
 	cat, timeout, err := buildCatalog(cfg, a.customChecks, arch, driverVersion, request.ExecutionContext)
 	if err != nil {

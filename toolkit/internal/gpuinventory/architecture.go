@@ -18,6 +18,12 @@ import (
 // no readable model) are errors, not this value.
 const ArchitectureUnknown = "unknown"
 
+// ArchitectureNone is the architecture of a node that has no GPU, as the
+// caller states it (`run --generic`); discovery does not run. Like
+// [ArchitectureUnknown], it is absent from every check's Architectures list,
+// so architecture-scoped checks skip.
+const ArchitectureNone = "none"
+
 // Architecture reports the catalog architecture of the first GPU in snapshot
 // whose model maps to one. An enumeration failure, an empty inventory, or an
 // inventory where no model could be read is an error: callers treat it as a

@@ -352,6 +352,7 @@ func (a *App) runCommand(args []string, stdout, stderr io.Writer) int {
 		"identifier of the node under test (overrides the configured default or system hostname)")
 	cadenceFlag := fs.String("cadence", "",
 		"evaluate checks whose scheduling cadence covers this window (CONTINUOUS, PROLOG, MAINTENANCE)")
+	generic := fs.Bool("generic", false, "skip accelerator discovery for nodes without GPUs")
 	includeActive := fs.Bool("include-active", false, "allow active hardware diagnostics for this run")
 	executionContextFlag := fs.String("execution-context", health.TenantGuest.String(),
 		"execution context used to select checks (OPERATOR_INFRA, TENANT_GUEST, OUT_OF_BAND)")
@@ -375,6 +376,7 @@ func (a *App) runCommand(args []string, stdout, stderr io.Writer) int {
 		return exitError
 	}
 	request.includeActive = *includeActive
+	request.generic = *generic
 
 	// Load the config before touching the hardware so a typo is reported as a
 	// config error rather than surfacing after a full collection — and so the
