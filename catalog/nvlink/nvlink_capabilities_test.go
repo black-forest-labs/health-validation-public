@@ -163,12 +163,14 @@ func TestNVLinkCapabilities_SLIUnsupportedPasses(t *testing.T) {
 	m := healthyCapabilities()
 	m.AllLinksSupportSLI = false
 
-	v, err := fabricCatalog().Evaluate("nvlink_capabilities", m)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if v.Severity != health.Pass {
-		t.Errorf("severity = %v, want PASS; messages %q", v.Severity, v.Messages)
+	for _, arch := range []string{"B200", "GB200"} {
+		v, err := fabricCatalog(catalog.WithArchitecture(arch)).Evaluate("nvlink_capabilities", m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v.Skipped || v.Severity != health.Pass {
+			t.Errorf("%s: got %+v, want PASS", arch, v)
+		}
 	}
 }
 
