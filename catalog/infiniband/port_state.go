@@ -93,3 +93,57 @@ func PortState() health.CheckDefinition {
 		},
 	}
 }
+
+// RDMAFabricPortsActive counts rails at or above the configured rate.
+// A rail that never appeared cannot trigger a link flap or a per-port check.
+func RDMAFabricPortsActive() health.CheckDefinition {
+	return health.CheckDefinition{
+		ID:          "rdma_fabric_ports_active",
+		Name:        "RDMA Fabric Ports Active",
+		Description: "Verifies that at least expected_active_fabric_ports RDMA ports (InfiniBand or RoCE) at a rate of at least fabric_port_rate_gbps are ACTIVE and LinkUp. Catches GPU fabric rails that are down or never came up, which link-flap detection cannot see.",
+		Category:    health.InfiniBand,
+
+		RequiredSignals: []string{SignalPortStates, SignalPortPhysicalStates, SignalPortRatesGbps},
+
+		ExecutionClass:    health.Passive,
+		ExecutionContexts: []health.ExecutionContext{health.OperatorInfra, health.TenantGuest},
+		SchedulingCadence: health.Continuous,
+		// Validated on HGX B200 only. Other architectures need their own
+		// rail count and rate before they are listed.
+		Architectures: []string{"B200"},
+
+		ConditionScope: health.NodeScope,
+		Provenance:     health.Community,
+		MaturityLevel:  health.Experimental,
+		// A restart reapplies the node's network configuration.
+		RecommendedAction: health.Drain(health.RemediationActionRestartOS, health.RemediationActionServiceRequired),
+
+		Thresholds: map[string]health.ThresholdSpec{
+			"expected_active_fabric_ports": {
+				Value:     int64(8),
+				ValueType: health.ThresholdInt64,
+				// At 0 the rule can never fire: a count is always >= 0.
+				ValueMin:    int64(1),
+				Category:    health.DefaultThreshold,
+				Description: "Fabric ports that must be ACTIVE and LinkUp: one per GPU on HGX B200 (8). Override per fleet for other rail layouts.",
+				Unit:        "count",
+			},
+			"fabric_port_rate_gbps": {
+				Value:       float64(400),
+				ValueType:   health.ThresholdFloat64,
+				ValueMin:    float64(1),
+				Category:    health.DefaultThreshold,
+				Description: "Minimum port rate, in Gb/s, for a port to count as a fabric rail: 400 for NDR / 400GbE rails on HGX B200. Ports below it, such as front-end or storage NICs, are ignored.",
+				Unit:        "Gb/s",
+			},
+		},
+
+		Rules: []health.Rule{
+			{
+				Expression: "size(port_rates_gbps.filter(p, port_rates_gbps[p] >= fabric_port_rate_gbps && p in port_states && port_states[p] == \"ACTIVE\" && p in port_physical_states && port_physical_states[p] == \"LinkUp\")) < expected_active_fabric_ports",
+				Severity:   health.Critical,
+				Message:    "Fewer than ${expected_active_fabric_ports} RDMA fabric ports (rate >= ${fabric_port_rate_gbps} Gb/s) are ACTIVE and LinkUp. See port_states, port_physical_states and port_rates_gbps for the ports that are not.",
+			},
+		},
+	}
+}

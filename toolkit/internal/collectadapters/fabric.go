@@ -21,23 +21,24 @@ import (
 // inventory architecture discovery already took this cycle.
 type GPUCounter func() (int64, error)
 
-// fabricFeeds are the fabric measurement fields each collect signal
-// decides, so the bridge requests a signal only when a runnable check reads
-// a field it feeds. Device identity gates the whole set.
+// fabricFeeds maps sysfs signals to both node-wide port measurements.
+// Only the classified fabric requires device identity.
 var fabricFeeds = map[string][]string{
 	ibsignals.PhysicalFunctionPCIAddress.ID(): {infiniband.SignalFabricVFParents},
 	ibsignals.BoardID.ID():                    infiniband.FabricMeasurementSignals(),
 	ibsignals.HCAType.ID():                    infiniband.FabricMeasurementSignals(),
 	ibsignals.PhysicalPort.ID():               infiniband.FabricMeasurementSignals(),
 	ibsignals.StateName.ID(): {
+		infiniband.SignalPortStates,
 		infiniband.SignalFabricPortStates, infiniband.SignalFabricActivePorts, infiniband.SignalFabricDownPorts,
 		infiniband.SignalFabricActiveGbps, infiniband.SignalFabricActiveGbpsPerGPU,
 	},
 	ibsignals.PhysicalStateName.ID(): {
+		infiniband.SignalPortPhysicalStates,
 		infiniband.SignalFabricPortPhysicalStates, infiniband.SignalFabricActivePorts, infiniband.SignalFabricDownPorts,
 		infiniband.SignalFabricActiveGbps, infiniband.SignalFabricActiveGbpsPerGPU,
 	},
-	ibsignals.RateGbps.ID():  {infiniband.SignalFabricPortRatesGbps, infiniband.SignalFabricActiveGbps, infiniband.SignalFabricActiveGbpsPerGPU},
+	ibsignals.RateGbps.ID():  {infiniband.SignalPortRatesGbps, infiniband.SignalFabricPortRatesGbps, infiniband.SignalFabricActiveGbps, infiniband.SignalFabricActiveGbpsPerGPU},
 	ibsignals.LinkLayer.ID(): {infiniband.SignalFabricPortLinkLayers, infiniband.SignalFabricLinkLayers},
 }
 

@@ -111,6 +111,9 @@ func TestBuiltinCollectNarrowsInfiniBandToPortChecks(t *testing.T) {
 		want     [][]string
 	}{
 		{name: "link flap only", runnable: []health.CheckDefinition{infiniband.RDMALinkFlapFatal()}},
+		{name: "RDMA rail count", runnable: []health.CheckDefinition{infiniband.RDMAFabricPortsActive()}, want: [][]string{{
+			ibsignals.StateName.ID(), ibsignals.PhysicalStateName.ID(), ibsignals.RateGbps.ID(),
+		}}},
 		{name: "port state", runnable: []health.CheckDefinition{infiniband.PortState()}, want: [][]string{{
 			ibsignals.StateName.ID(), ibsignals.PhysicalStateName.ID(), ibsignals.LinkLayer.ID(),
 		}}},
@@ -191,6 +194,62 @@ func TestBuiltinCollectInfiniBandPortVerdicts(t *testing.T) {
 // through the config, since it is off otherwise.
 func ibPortConfig() *Config {
 	return &Config{Experimental: ExperimentalConfig{Checks: []string{"ib_port_state"}}}
+}
+
+// A BlueField RoCE rail can serve the GPU fabric even when the device
+// classifier excludes its model. A slower front-end port cannot replace it.
+func TestRDMAFabricPortsActive(t *testing.T) {
+	const id = "rdma_fabric_ports_active"
+	cfg := &Config{Experimental: ExperimentalConfig{Checks: []string{id}}}
+	cat, _, err := buildCatalog(cfg, nil, "B200", health.DriverVersion{}, health.OperatorInfra)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := infiniband.RDMAFabricPortsActive()
+	evaluate := func(sysfs fstest.MapFS, want health.Severity) {
+		t.Helper()
+		m := collectInfiniBandAggregate[infiniband.RailMeasurement](t, []*health.CheckDefinition{&check}, sysfs, nil)
+		v, err := cat.Evaluate(id, m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v.Skipped || v.Severity != want {
+			t.Fatalf("got %+v for %+v, want %s", v, m, want)
+		}
+		if want == health.Critical && !slices.Equal(v.RecommendedAction.RemediationActions, []health.RemediationAction{health.RemediationActionRestartOS, health.RemediationActionServiceRequired}) {
+			t.Fatalf("unexpected recovery actions: %+v", v.RecommendedAction)
+		}
+	}
+
+	sysfs := fstest.MapFS{}
+	evaluate(sysfs, health.Unknown)
+	add := func(device, layer, rate string) {
+		sysfs[device+"/device/vendor"] = &fstest.MapFile{Data: []byte(ibsource.VendorNVIDIA)}
+		sysfs[device+"/hca_type"] = &fstest.MapFile{Data: []byte("MT41692")}
+		port := device + "/ports/1/"
+		sysfs[port+"link_layer"] = &fstest.MapFile{Data: []byte(layer)}
+		sysfs[port+"state"] = &fstest.MapFile{Data: []byte("4: ACTIVE")}
+		sysfs[port+"phys_state"] = &fstest.MapFile{Data: []byte("5: LinkUp")}
+		sysfs[port+"rate"] = &fstest.MapFile{Data: []byte(rate)}
+	}
+	add("mlx5_0", "InfiniBand", "800 Gb/sec")
+	for i := 1; i < 7; i++ {
+		add(fmt.Sprintf("mlx5_%d", i), "Ethernet", "400 Gb/sec")
+	}
+	add("mlx5_8", "Ethernet", "200 Gb/sec")
+	// Seven rails with enough aggregate bandwidth must still fail.
+	evaluate(sysfs, health.Critical)
+	add("mlx5_7", "Ethernet", "400 Gb/sec")
+	evaluate(sysfs, health.Pass)
+	for field, value := range map[string]string{"state": "1: DOWN", "phys_state": "2: Polling", "rate": "200 Gb/sec"} {
+		path := "mlx5_7/ports/1/" + field
+		saved := sysfs[path]
+		sysfs[path] = &fstest.MapFile{Data: []byte(value)}
+		evaluate(sysfs, health.Critical)
+		delete(sysfs, path)
+		evaluate(sysfs, health.Critical)
+		sysfs[path] = saved
+	}
 }
 
 // The stock wiring counts unique east/west ports and divides by the GPU
@@ -693,27 +752,32 @@ func TestEthernetFabricMultiFunctionRail(t *testing.T) {
 // returns the one fabric measurement it builds.
 func collectInfiniBandFabric(t *testing.T, runnable []*health.CheckDefinition, fsys fs.FS, gpuCount collectadapters.GPUCounter) infiniband.FabricMeasurement {
 	t.Helper()
+	return collectInfiniBandAggregate[infiniband.FabricMeasurement](t, runnable, fsys, gpuCount)
+}
+
+func collectInfiniBandAggregate[M health.Measurement](t *testing.T, runnable []*health.CheckDefinition, fsys fs.FS, gpuCount collectadapters.GPUCounter) M {
+	t.Helper()
 	source := ibsensor.New(ibsource.New(fsys, ibsource.WithVendors(ibsource.VendorNVIDIA)), ibsensor.WithLinkLayers("InfiniBand", "Ethernet"))
 	sensors, err := New().collectSensors(time.Second, []collect.Sensor{source}, []CollectAdapter{collectadapters.InfiniBand(gpuCount)}, requiredFor(runnable))
 	if err != nil {
 		t.Fatal(err)
 	}
-	var fabrics []infiniband.FabricMeasurement
+	var results []M
 	for _, sensor := range sensors {
 		m, measureErr := sensor.Measure(context.Background())
 		if measureErr != nil {
 			t.Fatal(measureErr)
 		}
 		for _, measurement := range m {
-			if fabric, ok := measurement.(infiniband.FabricMeasurement); ok {
-				fabrics = append(fabrics, fabric)
+			if result, ok := measurement.(M); ok {
+				results = append(results, result)
 			}
 		}
 	}
-	if len(fabrics) != 1 {
-		t.Fatalf("got %d fabric measurements, want 1", len(fabrics))
+	if len(results) != 1 {
+		t.Fatalf("got %d %T measurements, want 1", len(results), *new(M))
 	}
-	return fabrics[0]
+	return results[0]
 }
 
 // collectInfiniBandPorts runs the stock InfiniBand wiring over fsys as

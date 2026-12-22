@@ -297,3 +297,26 @@ func TestPortState_ExperimentalSoOffByDefault(t *testing.T) {
 		t.Errorf("with all experimental checks enabled: skipped=%v err=%v, want it evaluated", v.Skipped, err)
 	}
 }
+
+func TestRDMAFabricPortSelection(t *testing.T) {
+	const id = "rdma_fabric_ports_active"
+	m := infiniband.RailMeasurement{
+		States:         map[string]string{"mlx5_1/1": "ACTIVE"},
+		PhysicalStates: map[string]string{"mlx5_1/1": "LinkUp"},
+		RatesGbps:      map[string]float64{"mlx5_1/1": 200},
+	}
+	off := catalog.New(catalog.WithArchitecture("B200"), catalog.WithExecutionContext(health.OperatorInfra))
+	if v, err := off.Evaluate(id, m); err != nil || !v.Skipped || v.SkipReason != health.CheckDisabled {
+		t.Errorf("without opt-in got %+v, %v, want disabled", v, err)
+	}
+	if v, err := ibCatalog().Evaluate(id, m); err != nil || !v.Skipped || v.SkipReason != health.ArchitectureUnsupported {
+		t.Errorf("on GB200 got %+v, %v, want architecture skip", v, err)
+	}
+	cat := ibCatalog(catalog.WithArchitecture("B200"), catalog.WithOverrides(catalog.NewOverrideSet(
+		catalog.Override{CheckID: id, ThresholdName: "expected_active_fabric_ports", Value: int64(1)},
+		catalog.Override{CheckID: id, ThresholdName: "fabric_port_rate_gbps", Value: float64(200)},
+	)))
+	if v, err := cat.Evaluate(id, m); err != nil || v.Skipped || v.Severity != health.Pass {
+		t.Errorf("with a single 200 Gb/s rail configured got %+v, %v, want PASS", v, err)
+	}
+}

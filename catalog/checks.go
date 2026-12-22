@@ -31,6 +31,7 @@ func builtinChecks() []health.CheckDefinition {
 		pcie.RDMATopo(),
 		infiniband.RDMALinkFlapFatal(),
 		infiniband.PortState(),
+		infiniband.RDMAFabricPortsActive(),
 		infiniband.FabricLinkLayer(),
 		infiniband.FabricPorts(),
 		infiniband.FabricBandwidthPerGPU(),

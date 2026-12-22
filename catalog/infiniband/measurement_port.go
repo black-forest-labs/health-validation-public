@@ -115,3 +115,29 @@ func (m *PortMeasurement) SetEntityKey(k health.EntityKey) { m.entity = k }
 
 // Errors implements [health.Measurement].
 func (m PortMeasurement) Errors() []health.ErroredMeasurement { return m.errors }
+
+// Rail signals cover all reported RDMA ports, before fabric classification.
+const (
+	SignalPortStates         = "port_states"
+	SignalPortPhysicalStates = "port_physical_states"
+	SignalPortRatesGbps      = "port_rates_gbps"
+)
+
+// RailMeasurement groups the node's InfiniBand and RoCE readings by
+// device/port. A missing reading cannot establish a healthy rail.
+type RailMeasurement struct {
+	States         map[string]string  `json:"port_states"`
+	PhysicalStates map[string]string  `json:"port_physical_states"`
+	RatesGbps      map[string]float64 `json:"port_rates_gbps"`
+	errors         []health.ErroredMeasurement
+}
+
+// ErroredRails reports a failure to enumerate the node's RDMA ports.
+func ErroredRails(err error) RailMeasurement {
+	return RailMeasurement{errors: []health.ErroredMeasurement{
+		health.NewErroredMeasurement(err, SignalPortStates, SignalPortPhysicalStates, SignalPortRatesGbps),
+	}}
+}
+
+func (RailMeasurement) Category() health.Category             { return health.InfiniBand }
+func (m RailMeasurement) Errors() []health.ErroredMeasurement { return m.errors }

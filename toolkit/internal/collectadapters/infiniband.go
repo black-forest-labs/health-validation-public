@@ -37,11 +37,35 @@ type infiniBandAdapter struct {
 	gpuCount GPUCounter
 }
 
-// Build adds the fabric measurement, which the converter cannot build: it
-// joins every port with its device's identity, which no port field carries.
+// Build adds both node-wide views of the sysfs port measurements.
 func (a *infiniBandAdapter) Build(obs []*observation.Observation) []health.Measurement {
 	measurements := a.domainAdapter.Build(obs)
-	return append(measurements, buildFabric(measurements, obs, a.gpuCount))
+	return append(measurements, buildRails(measurements), buildFabric(measurements, obs, a.gpuCount))
+}
+
+// Count ports by rate even on adapters outside the fabric classifier's
+// device list. The check applies its own rate threshold to these readings.
+func buildRails(measurements []health.Measurement) infiniband.RailMeasurement {
+	rails := infiniband.RailMeasurement{
+		States: map[string]string{}, PhysicalStates: map[string]string{}, RatesGbps: map[string]float64{},
+	}
+	for _, m := range measurements {
+		p, ok := m.(infiniband.PortMeasurement)
+		if !ok {
+			continue
+		}
+		if p.Device == "" {
+			return infiniband.ErroredRails(firstError(p.Errors(), errors.New("no RDMA port was read")))
+		}
+		if p.Port == 0 {
+			continue
+		}
+		key := p.EntityID()
+		rails.States[key] = p.State
+		rails.PhysicalStates[key] = p.PhysicalState
+		rails.RatesGbps[key] = p.RateGbps
+	}
+	return rails
 }
 
 // erroredInfiniBand fails every measurement type of the category, so a
@@ -51,6 +75,7 @@ func erroredInfiniBand(err error) []health.Measurement {
 	return append([]health.Measurement{
 		infiniband.ErroredLinkFlap(linkFlapSinceUnknown, err, infiniband.MeasurementSignals()...),
 		infiniband.ErroredFabric(err),
+		infiniband.ErroredRails(err),
 	}, erroredPorts(err)...)
 }
 
