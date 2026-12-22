@@ -228,10 +228,11 @@ The catalog includes these check families:
 | `nvlink_fabric_health` | nvlink | NVLink fabric-health fault bits (degraded bandwidth, route recovery, access timeout) | None |
 | `nvlink_fabric` | nvlink | Whether each GPU is registered with the NVLink fabric | None |
 | `nvlink_bandwidth_count_speed` | nvlink | Per-GPU NVLink count and per-link speed | `expected_link_count`, `expected_speed_mbytes_per_sec` |
-| `nvlink_capabilities` | nvlink | Whether each GPU reports its expected NVLink capabilities | None |
+| `nvlink_capabilities` | nvlink | Whether each GPU supports P2P, system memory access, atomics and link validity. SLI is optional | None |
 | `nvlink_p2p` | nvlink | Peer GPUs reachable over NVLink P2P | `max_unhealthy_p2p_peers` |
 | `gpu_pcie_max_link` | pcie | Whether each GPU's maximum PCIe width matches exactly and its maximum generation meets the minimum | `expected_pcie_max_link_width`, `expected_pcie_max_link_generation` |
 | `rdma_linkflap_fatal` | infiniband | mlx5 RDMA link outages that stayed down past a window | `min_outage_seconds`, `fatal_flap_threshold` |
+| `rdma_fabric_ports_active` | infiniband | On B200, count ACTIVE, LinkUp InfiniBand and RoCE ports at the configured minimum rate. Experimental, off by default. | `expected_active_fabric_ports`, `fabric_port_rate_gbps` |
 | `ib_port_state` | infiniband | Whether every InfiniBand or RoCE port is ACTIVE with its link up. Experimental: off unless enabled | `excluded_link_layers`, `expected_ib_state`, `expected_ib_physical_state` |
 | `ib_fabric_link_layer` | infiniband | CRITICAL if east/west ports mix InfiniBand and Ethernet or no east/west port is identified. | None |
 | `ib_fabric_ports` | infiniband | Whether every east/west port is ACTIVE with its link up, and at least one exists. The check identifies physical adapters by `hca_type` and uses the board ID only for ConnectX-7 and ConnectX-8. | `excluded_ports` |
@@ -351,6 +352,10 @@ overrides, timeouts, metrics, and container/systemd examples.
 
 The verdict's `node_id` defaults to the configured system hostname. Use
 `--node-id <id>` to supply a scheduler or inventory identifier instead.
+For a CPU-only node, use `run --generic` to skip GPU architecture and
+driver discovery. Architecture-specific checks skip. Disable any other GPU
+checks in the run configuration.
+
 Optional `--cadence CONTINUOUS|PROLOG|MAINTENANCE`
 runs checks scheduled for that window and reports the others as
 `CADENCE_MISMATCH` skips. Omitting it applies no cadence filter.
@@ -551,6 +556,20 @@ detail saying it is experimental, it never affects `overall_severity` or the
 exit code, and `run` and `serve` collect nothing for it. `collect` gathers whole
 categories, so a sibling check that is enabled can still pull in its signals.
 Stable checks are unaffected.
+
+On HGX B200, the following configuration checks for eight active RDMA
+ports at 400 Gb/s or faster. Each port must report ACTIVE and LinkUp.
+The check counts ports by speed, including RoCE adapters outside the
+`ib_fabric_*` device list. The three `ib_fabric_*` checks run independently.
+
+```yaml
+experimental:
+  checks: [rdma_fabric_ports_active]
+checks:
+  rdma_fabric_ports_active:
+    expected_active_fabric_ports: 8
+    fabric_port_rate_gbps: 400
+```
 
 Enable every experimental check, or only the ones you name:
 

@@ -65,6 +65,12 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Features
 
+- `run --generic` skips GPU discovery so CPU-only nodes can run checks
+  without an accelerator.
+- The experimental B200 check `rdma_fabric_ports_active` counts InfiniBand
+  and RoCE ports that report ACTIVE and LinkUp. The defaults require eight
+  ports at 400 Gb/s or faster. Enable it under `experimental.checks`.
+  ([#256](https://github.com/dsx-ai-factory/health-validation/pull/256))
 - The `ib_fabric_ports`, `ib_fabric_link_layer`, and
   `ib_fabric_bandwidth_per_gpu` checks run by default on supported platforms
   and recommend draining the node for down east/west ports, mixed link layers,
@@ -157,6 +163,10 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixes
 
+- `nvlink_capabilities` no longer requires SLI on healthy NVSwitch systems.
+  `all_links_support_sli` leaves the check's `observed_values`. The P2P,
+  atomics, system-memory and link rules remain in effect.
+  ([#409](https://github.com/dsx-ai-factory/health-validation/pull/409))
 - A grouped Xid event in `observed_values.events` keeps where its lines end:
   `last_sequence` is the latest line's `sequence`, and `sequence` the
   earliest. Before, a group kept only its first line's `sequence`, so a
